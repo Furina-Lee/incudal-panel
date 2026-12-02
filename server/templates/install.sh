@@ -30,8 +30,7 @@ INJECT_AGENT_ENABLED="true"
 PANEL_URL="${INJECT_PANEL_URL:-}"
 PANEL_URL="${PANEL_URL%/}"
 readonly PANEL_URL
-readonly SCRIPT_VERSION="2.1.0"
-readonly INCUS_TARGET_VERSION="7.6.0"
+readonly SCRIPT_VERSION="2.1.1"
 readonly INCUS_APT_PREFERENCES_FILE="/etc/apt/preferences.d/incudal-incus.pref"
 readonly INSTALLER_OWNERSHIP_MARKER="/etc/incudal/installer-owned"
 readonly BRIDGE_SUBNET="10.10.0.1/22"
@@ -349,10 +348,8 @@ show_system_info() {
         incus_server_ver=$(get_incus_server_version || true)
         if [[ -z "$incus_server_ver" ]]; then
             echo -e "  Incus     :  ${YELLOW}客户端残留（服务未在运行）${NC} (${incus_ver})"
-        elif incus_version_matches_target "$incus_server_ver"; then
-            echo -e "  Incus     :  ${GREEN}已安装并运行${NC} (${incus_server_ver}) [目标 ${INCUS_TARGET_VERSION}]"
         else
-            echo -e "  Incus     :  ${YELLOW}版本不符合目标${NC} (${incus_server_ver}，目标 ${INCUS_TARGET_VERSION})"
+            echo -e "  Incus     :  ${GREEN}已安装并运行${NC} (${incus_server_ver})"
         fi
 
         # 检查网桥
@@ -1168,18 +1165,16 @@ install_deps() {
     fi
 
     # 安装基础依赖
-    apt-get install -y -qq curl gpg >/dev/null 2>&1
+    apt-get install -y -qq curl gpg || return 1
 
     # ---- Debian ZFS 安装策略 ----
     # 优先级: 预编译包(秒级) → DKMS 编译(分钟级) → 跳过(使用 dir 存储池)
-    local debian_zfs_compiled=false
     if [[ "$OS_ID" == "debian" ]]; then
         local kernel_ver
         kernel_ver=$(uname -r)
 
         # 策略 1: 尝试下载预编译 ZFS 模块包
         if install_zfs_prebuilt "$kernel_ver"; then
-            debian_zfs_compiled=false  # 预编译模式不需要后续清理编译环境
             log "系统依赖安装完成（ZFS 预编译模块，秒级部署）"
         # 策略 2: 询问用户是否进行 DKMS 即时编译
         else
@@ -1189,12 +1184,10 @@ install_deps() {
             echo -ne "  ${BOLD}是否进行实时编译？${NC}[Y/n]: "
             read -r dkms_confirm || true
             if [[ "${dkms_confirm:-}" =~ ^[nN]$ ]]; then
-                warn "已跳过 ZFS 安装，返回主菜单"
-                return 1
+                info "已跳过 ZFS 安装，可使用 dir/btrfs 存储池"
+            elif ! install_zfs_dkms; then
+                warn "ZFS DKMS 安装未完成，可使用 dir/btrfs 存储池"
             fi
-            info "开始 DKMS 即时编译..."
-            install_zfs_dkms
-            debian_zfs_compiled=true
         fi
     else
         # Ubuntu: 直接安装（预编译模块随内核提供）
@@ -1204,32 +1197,6 @@ install_deps() {
             warn "ZFS 工具安装失败，已跳过（面板可使用 dir/btrfs 存储池）"
             log "基础依赖安装完成"
         fi
-    fi
-
-    # Debian DKMS 编译后清理：删除编译工具链以释放资源
-    if [[ "$debian_zfs_compiled" == "true" ]]; then
-        info "ZFS DKMS 编译成功，清理编译环境以释放资源..."
-
-        # 锁定当前内核版本，防止自动更新时 DKMS 在无编译环境下重编译失败
-        local kernel_pkg
-        kernel_pkg=$(dpkg -l | awk '/^ii.*linux-image-[0-9]/ {print $2}' | head -n1 || true)
-        if [[ -n "$kernel_pkg" ]]; then
-            apt-mark hold "$kernel_pkg" >/dev/null 2>&1 || true
-            info "已锁定内核版本: ${kernel_pkg}（防止自动更新导致 ZFS 失效）"
-        fi
-
-        # 卸载编译工具链（gcc、g++、make 等，约 200-500MB）
-        apt-get purge -y -qq build-essential cpp gcc g++ make dpkg-dev >/dev/null 2>&1 || true
-        # 卸载内核头文件（约 100-200MB）
-        apt-get purge -y -qq "linux-headers-$(uname -r)" linux-headers-* >/dev/null 2>&1 || true
-        # 自动清理不再需要的依赖
-        apt-get autoremove -y -qq >/dev/null 2>&1 || true
-        # 清理 APT 下载缓存
-        apt-get clean 2>/dev/null || true
-
-        log "编译环境已清理，磁盘空间已释放"
-        warn "注意：内核版本已锁定，如需更新内核请先重装编译依赖"
-        info "更新内核前请运行: apt install build-essential linux-headers-\$(uname -r)"
     fi
 }
 
@@ -1331,37 +1298,27 @@ install_zfs_prebuilt() {
 
 # ---- Debian ZFS 策略 2: DKMS 即时编译（回退方案）----
 install_zfs_dkms() {
+    local kernel_ver
+    kernel_ver=$(uname -r)
     info "安装 DKMS 编译依赖（linux-headers、build-essential）..."
-    
-    # 优先安装通用编译核心工具，防止一处失败导致全部跳过
-    apt-get install -y -qq build-essential dkms >/dev/null 2>&1 || true
-
-    # 尝试安装精确版本内核源码头
-    if ! apt-get install -y -qq "linux-headers-$(uname -r)" >/dev/null 2>&1; then
-        warn "未找到精确的内核头文件 linux-headers-$(uname -r)"
-        info "正尝试拉取架构级通用头文件（linux-headers-amd64）..."
-        apt-get install -y -qq linux-headers-amd64 >/dev/null 2>&1 || {
-            warn "内核头文件均安装失败，ZFS DKMS 编译极可能无法正常进行"
-        }
+    if ! apt-get install -y -qq build-essential dkms "linux-headers-${kernel_ver}"; then
+        warn "无法安装当前内核 ${kernel_ver} 所需的 DKMS 编译依赖"
+        return 1
     fi
 
     info "开始 DKMS 编译 ZFS 模块（CPU 将跑满，请耐心等待）..."
     local start_time=$SECONDS
-
-    if apt-get install -y -qq zfsutils-linux >/dev/null 2>&1; then
-        local elapsed=$(( SECONDS - start_time ))
-        info "编译耗时: ${elapsed} 秒"
-
-        # 验证 ZFS 模块
-        if modprobe zfs 2>/dev/null; then
-            log "ZFS DKMS 编译成功（模块已加载）"
-        else
-            warn "ZFS 工具已安装但内核模块加载失败（DKMS 编译可能不完整）"
-            info "面板仍可使用 dir/btrfs 存储池，ZFS 可稍后手动修复"
-        fi
-    else
-        warn "ZFS 安装失败，已跳过（面板可使用 dir/btrfs 存储池）"
+    if ! apt-get install -y -qq zfs-dkms zfsutils-linux ||
+       ! dkms autoinstall -k "$kernel_ver"; then
+        return 1
     fi
+
+    if ! modprobe zfs; then
+        warn "当前内核 ${kernel_ver} 无法加载 ZFS 模块"
+        return 1
+    fi
+
+    log "ZFS 模块已加载（耗时 $(( SECONDS - start_time )) 秒）"
 }
 
 # 步骤 3: 安装 Incus
@@ -1369,40 +1326,22 @@ get_incus_server_version() {
     incus version 2>/dev/null | awk -F': ' '/^Server version:/ {print $2; exit}'
 }
 
-incus_version_matches_target() {
-    local version="${1:-}"
-    [[ "$version" =~ (^|:)${INCUS_TARGET_VERSION//./\\.}([+~-].*)?$ ]]
-}
-
 install_incus() {
-    step "步骤 [3/5]  安装 Incus ${INCUS_TARGET_VERSION}..."
+    step "步骤 [3/5]  安装 Incus（Zabbly stable）..."
 
-    local installed_server_version=""
+    local installed_server_version
     installed_server_version=$(get_incus_server_version || true)
     if [[ -n "$installed_server_version" ]]; then
-        if ! incus_version_matches_target "$installed_server_version"; then
-            error "检测到已运行 Incus ${installed_server_version}，不会自动降级或替换现有主机数据。"
-            error "请先在维护窗口手动迁移/回滚该节点，再使用此安装流程。目标版本：${INCUS_TARGET_VERSION}"
-            return 1
-        fi
-        local installed_package_version=""
-        installed_package_version=$(dpkg-query -W -f='${Version}' incus 2>/dev/null || true)
-        if [[ -n "$installed_package_version" ]]; then
-            write_incus_apt_pin "$installed_package_version"
-        fi
-        log "Incus 服务端版本已是 ${installed_server_version}，不会重启或替换现有服务"
+        log "Incus 服务端 ${installed_server_version} 已在运行，直接使用现有服务"
         return 0
     fi
 
-    # 如果安装了旧版软件包但服务没有启动，拒绝自动覆盖，以免破坏已有实例数据。
-    if dpkg-query -W -f='${Status}' incus 2>/dev/null | grep -q 'install ok installed'; then
-        local installed_package_version=""
-        installed_package_version=$(dpkg-query -W -f='${Version}' incus 2>/dev/null || true)
-        if [[ "$installed_package_version" != "$INCUS_TARGET_VERSION"* ]]; then
-            error "检测到已安装 Incus 包 ${installed_package_version:-未知}，但服务未运行。为保护现有实例数据，不会自动替换。"
-            error "请先人工确认数据和服务状态，再清理或恢复该节点后重试。"
-            return 1
-        fi
+    # 服务未运行时保护已有软件包和数据，避免自动覆盖。
+    local package_status
+    package_status=$(dpkg-query -W -f='${Status}\n' incus incus-base 2>/dev/null || true)
+    if [[ "$package_status" == *'install ok installed'* ]]; then
+        error "检测到已安装 Incus 软件包，但服务未运行。请恢复 Incus 服务后重试。"
+        return 1
     fi
 
     # 导入 Zabbly GPG 密钥
@@ -1421,39 +1360,40 @@ Architectures: ${ARCH}
 Signed-By: /etc/apt/keyrings/zabbly.gpg
 SRC
 
-    apt-get update -qq
+    apt-get update -qq -o APT::Update::Error-Mode=any
 
-    local target_package_version=""
-    target_package_version=$(apt-cache madison incus | awk -v target="$INCUS_TARGET_VERSION" '{version=$3; sub(/^[0-9]+:/, "", version); if (version == target || index(version, target "+") == 1 || index(version, target "~") == 1 || index(version, target "-") == 1) {print $3; exit}}')
-    if [[ -z "$target_package_version" ]]; then
-        error "Zabbly 仓库未提供 Incus ${INCUS_TARGET_VERSION}（${OS_CODENAME}/${ARCH}）。停止安装，避免安装到其他版本。"
+    local available_packages package_version source suite architecture latest_package_version=""
+    available_packages=$(apt-cache madison incus)
+    # madison format: package | version | repository suite/component architecture Packages
+    while read -r _ _ package_version _ source suite architecture _; do
+        if [[ "$source" != "https://pkgs.zabbly.com/incus/stable" ||
+              "$suite" != "$OS_CODENAME/main" || "$architecture" != "$ARCH" ]]; then
+            continue
+        fi
+        if [[ -z "$latest_package_version" ]] ||
+           dpkg --compare-versions "$package_version" gt "$latest_package_version"; then
+            latest_package_version="$package_version"
+        fi
+    done <<< "$available_packages"
+
+    if [[ -z "$latest_package_version" ]]; then
+        error "Zabbly stable 暂无适用于 ${OS_CODENAME}/${ARCH} 的 Incus 软件包"
         return 1
     fi
 
-    write_incus_apt_pin "$target_package_version"
-    apt-get install -y -qq "incus=${target_package_version}"
+    info "安装 Zabbly stable 当前最新构建：${latest_package_version}"
+    apt-get install -y -qq "incus=${latest_package_version}"
 
-    local installed_server_version=""
     installed_server_version=$(get_incus_server_version || true)
-    if ! incus_version_matches_target "$installed_server_version"; then
-        error "Incus 安装后版本校验失败：期望 ${INCUS_TARGET_VERSION}，实际 ${installed_server_version:-无法读取}"
-        return 1
-    fi
-    log "Incus ${installed_server_version} 安装并锁定完成"
-}
-
-write_incus_apt_pin() {
-    local package_version="$1"
-    if [[ -z "$package_version" ]]; then
-        error "无法确定 Incus APT 包版本，拒绝写入版本锁定"
+    if [[ -z "$installed_server_version" ]]; then
+        error "Incus 软件包已安装，但无法连接服务端。请查看 systemctl status incus"
         return 1
     fi
 
-    cat > "$INCUS_APT_PREFERENCES_FILE" <<PREF
-Package: incus
-Pin: version ${package_version}
-Pin-Priority: 1001
-PREF
+    # 兼容旧安装器在 APT 安装失败前写入版本锁定的情况。
+    rm -f "$INCUS_APT_PREFERENCES_FILE"
+    mark_installer_ownership "$installed_server_version"
+    log "Incus ${installed_server_version} 安装完成"
 }
 
 # 步骤 4: 初始化 Incus
@@ -2249,8 +2189,9 @@ do_rfw_cleanup() {
 # ========================== 卸载功能 ==========================
 
 mark_installer_ownership() {
+    local installed_server_version="$1"
     install -d -m 0755 "$(dirname "$INSTALLER_OWNERSHIP_MARKER")"
-    printf 'ownership=incudal\nscript_version=%s\nincus_version=%s\n' "$SCRIPT_VERSION" "$INCUS_TARGET_VERSION" > "$INSTALLER_OWNERSHIP_MARKER"
+    printf 'ownership=incudal\nscript_version=%s\nincus_version=%s\n' "$SCRIPT_VERSION" "$installed_server_version" > "$INSTALLER_OWNERSHIP_MARKER"
     chmod 0644 "$INSTALLER_OWNERSHIP_MARKER"
 }
 
@@ -2261,7 +2202,7 @@ require_uninstall_safety() {
     fi
     if [[ ! -f "$INSTALLER_OWNERSHIP_MARKER" ]] ||
        ! grep -q '^ownership=incudal$' "$INSTALLER_OWNERSHIP_MARKER" ||
-       ! grep -q "^incus_version=${INCUS_TARGET_VERSION}$" "$INSTALLER_OWNERSHIP_MARKER"; then
+       ! grep -qE '^incus_version=[^[:space:]]+$' "$INSTALLER_OWNERSHIP_MARKER"; then
         error "Refusing to uninstall: valid Incudal ownership marker is missing (${INSTALLER_OWNERSHIP_MARKER})"
         error "This host may not have been installed by Incudal; back up data and remove it manually if appropriate"
         exit 2
@@ -2931,7 +2872,7 @@ main() {
 
     setup_kernel      # 1/5 内核参数
 
-    # 2/5 系统依赖（用户可能拒绝 DKMS 编译并返回主菜单）
+    # 2/5 系统依赖
     if ! install_deps; then
         warn "安装已中断，返回主菜单..."
         echo ""
@@ -2949,7 +2890,6 @@ main() {
     fi
 
     install_incudal_agent
-    mark_installer_ownership
 
     show_result
 }

@@ -19,11 +19,11 @@ Incudal 基于 Incus 的 NAT VPS 销售与管理面板。
 
 ### Incus 兼容性
 
-新节点安装脚本目标版本为 Incus 7.6.0：从 Zabbly APT 源查询对应发行包，精确安装并设置 APT 版本优先级；若仓库没有目标版本，脚本会停止，不会回退安装其他版本。脚本只对新节点安装；检测到已有运行中非 7.6.0 服务或未运行的旧 Incus 软件包时会拒绝自动替换，避免破坏现有实例。
+新节点安装脚本从 Zabbly stable APT 源选择当前发行版和架构的最新 Incus 软件包。安装后由 APT 管理后续更新。已有运行中的 Incus 直接复用。检测到软件包已安装但服务不可达时，脚本会停止并提示先恢复服务。Debian 节点可以跳过 ZFS DKMS 编译，使用 dir 或 btrfs 存储池。
 
 面板和 Agent 按 Incus 7.6.0 的 `/1.0` API 进行兼容性适配。连接宿主机时会读取 `api_version`、`server_version` 和 API 扩展，并在宿主机状态页显示版本提示；这不是实机兼容性认证，也不会升级既有宿主机或 Linux 内核。升级既有节点前请在测试节点验证实例创建、启动/停止、快照、备份导出/恢复、VM 网络、NAT/IPv6 路由和流量计数，再制定单独的维护与回滚方案。可运行 `pnpm --filter server test:incus-compatibility` 检查版本判断逻辑。
 
-安装脚本的非交互模式必须显式提供有效的 `--mode` 和 Token；端口必须为 `1..65535`，IPv6 子网和接口名会校验。安装完成后脚本写入 `/etc/incudal/installer-owned` 归属标记，其中包含稳定的 `ownership=incudal` 哨兵和目标 Incus 版本。`--uninstall` 仅允许从交互终端运行，并要求归属标记、先输入 `BACKUP` 确认已备份，再完成两次卸载确认；缺少有效标记时脚本会拒绝删除，避免误操作非 Incudal 节点。归属检查不绑定脚本补丁版本，因此更新后的安装脚本仍可卸载既有 Incudal 节点。安装命令使用 HTTPS、TLS 1.2 和失败即止的 curl 参数。可运行 `pnpm --filter server test:installer-safety` 执行不依赖 shell 的静态安全检查。
+安装脚本的非交互模式必须显式提供有效的 `--mode` 和 Token；端口必须为 `1..65535`，IPv6 子网和接口名会校验。安装完成后脚本写入 `/etc/incudal/installer-owned` 归属标记，其中包含稳定的 `ownership=incudal` 标识和节点的 Incus 版本。`--uninstall` 仅允许从交互终端运行，并要求归属标记、先输入 `BACKUP` 确认已备份，再完成两次卸载确认；缺少有效标记时脚本会拒绝删除，避免误操作非 Incudal 节点。归属检查不绑定脚本补丁版本，因此更新后的安装脚本仍可卸载既有 Incudal 节点。安装命令使用 HTTPS、TLS 1.2 和失败即止的 curl 参数。可运行 `pnpm --filter server test:installer-safety` 执行不依赖 shell 的静态安全检查。
 
 ## 目录结构
 

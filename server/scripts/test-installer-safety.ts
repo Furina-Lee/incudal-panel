@@ -8,7 +8,11 @@ const installer = readFileSync(resolve(scriptDir, '../templates/install.sh'), 'u
 const dockerInstaller = readFileSync(resolve(scriptDir, '../../scripts/install-docker.sh'), 'utf8')
 const hostRoutes = readFileSync(resolve(scriptDir, '../src/routes/hosts.ts'), 'utf8')
 
-assert.ok(installer.includes('readonly INCUS_TARGET_VERSION="7.6.0"'))
+assert.ok(installer.includes('apt-cache madison incus'))
+assert.ok(installer.includes('dpkg --compare-versions "$package_version" gt "$latest_package_version"'))
+assert.ok(!installer.includes('INCUS_TARGET_VERSION'))
+assert.ok(!installer.includes('Pin: version'))
+assert.ok(installer.includes('apt-get install -y -qq zfs-dkms zfsutils-linux'))
 assert.ok(installer.includes('require_arg_value "$1" "${2:-}"'))
 assert.ok(installer.includes('validate_install_inputs()'))
 assert.ok(installer.includes('[[ "$TOKEN" =~ ^[a-zA-Z0-9_-]{16,}$ ]]'))
