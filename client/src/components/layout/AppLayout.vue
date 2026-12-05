@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { useInboxStore } from '@/stores/inbox'
-import { supportedLocales, setLocale, type Locale } from '@/locales'
+import { supportedLocales, setLocale, getCurrentLocaleShort, type Locale } from '@/locales'
 import { useBrand } from '@/composables/useBrand'
 import SideNav from './SideNav.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
@@ -13,7 +13,7 @@ import NotificationBell from '@/components/NotificationBell.vue'
 
 const router = useRouter()
 const route = useRoute()
-const { locale } = useI18n()
+const { locale, t } = useI18n()
 
 // 分栏布局页面：左栏独立滚动，右栏固定
 const isSplitPane = computed(() => route.name === 'instance-create')
@@ -35,7 +35,6 @@ async function handleLogout(): Promise<void> {
   router.push('/login')
 }
 
-const { t } = useI18n()
 
 function getThemeTooltip(): string {
   switch (themeStore.mode) {
@@ -80,17 +79,6 @@ function changeLocale(code: Locale) {
   langMenuOpen.value = false
 }
 
-function getCurrentLocaleShort(): string {
-  switch (locale.value) {
-    case 'zh-CN':
-      return '简'
-    case 'zh-TW':
-      return '繁'
-    case 'en':
-    default:
-      return 'EN'
-  }
-}
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)

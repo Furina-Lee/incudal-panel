@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import api from '@/api'
@@ -134,7 +134,11 @@ watch(() => route.params.id, async (newId, oldId) => {
   }
 })
 
+let hostRequest = 0
+onBeforeUnmount(() => { hostRequest++ })
+
 async function loadHost() {
+  const request = ++hostRequest
   const hostId = parseInt(route.params.id as string)
   if (isNaN(hostId) || hostId <= 0) {
     toast.error(t('admin.hosts.invalidId'))
@@ -144,12 +148,14 @@ async function loadHost() {
 
   try {
     const res = await api.hosts.get(hostId)
+    if (request !== hostRequest) return
     host.value = (res as any).host || res
   } catch (err: any) {
+    if (request !== hostRequest) return
     toast.error(t('admin.hosts.loadFailed') + ': ' + (err?.message || String(err)))
     router.replace('/resources/hosts')
   } finally {
-    loading.value = false
+    if (request === hostRequest) loading.value = false
   }
 }
 
@@ -473,7 +479,7 @@ const tabs = [
 
       <!-- Tab Content -->
       <div>
-        <HostInfoTab v-if="activeTab === 'info'" :host="host" @refresh="loadHost" />
+        <HostInfoTab v-if="activeTab === 'info'" :key="host.id" :host="host" @refresh="loadHost" />
         <MyHostConfigTab v-if="activeTab === 'config'" :host="host" @saved="onConfigSaved" />
         <HostImagesTab v-if="activeTab === 'images'" :host-id="host.id" :host-name="host.name" />
         <HostStorageTab v-if="activeTab === 'storage'" :host-id="host.id" />

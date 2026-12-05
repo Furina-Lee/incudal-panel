@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useThemeStore } from '@/stores/theme'
 import { useToast } from '@/stores/toast'
@@ -88,8 +88,8 @@ const agentInstallCommandLoading = ref(false)
 const agentInstallCommand = ref('')
 const agentInstallTokenExpiresAt = ref('')
 const agentStatusError = ref('')
-let agentStatusRefreshTimer: ReturnType<typeof setInterval> | null = null
-let agentStatusRefreshIntervalMs = 0
+let agentStatusRefreshTimer: ReturnType<typeof setTimeout> | null = null
+let disposed = false
 
 const defaultAgentRefreshSeconds = 30
 const minAgentRefreshSeconds = 5
@@ -131,17 +131,20 @@ async function loadTrafficHistory() {
 }
 
 async function loadAgentStatus(showToast = false) {
+  if (disposed || agentStatusRefreshing.value) return
+  if (agentStatusRefreshTimer !== null) clearTimeout(agentStatusRefreshTimer)
   agentStatusLoading.value = !agentStatus.value
   agentStatusRefreshing.value = true
   try {
     const response = await api.hosts.getAgentStatus(props.host.id)
+    if (disposed) return
     agentStatus.value = response.agent
     agentStatusError.value = ''
-    startAgentStatusAutoRefresh()
     if (showToast) {
       toast.success(t('admin.hosts.agentStatusRefreshSuccess'))
     }
   } catch (err: any) {
+    if (disposed) return
     agentStatusError.value = err?.message || String(err)
     if (showToast) {
       toast.error(t('admin.hosts.agentStatusLoadFailed') + ': ' + agentStatusError.value)
@@ -149,28 +152,10 @@ async function loadAgentStatus(showToast = false) {
   } finally {
     agentStatusLoading.value = false
     agentStatusRefreshing.value = false
+    if (!disposed) {
+      agentStatusRefreshTimer = setTimeout(loadAgentStatus, agentHeartbeatIntervalSeconds.value * 1000)
+    }
   }
-}
-
-function stopAgentStatusAutoRefresh() {
-  if (agentStatusRefreshTimer) {
-    clearInterval(agentStatusRefreshTimer)
-    agentStatusRefreshTimer = null
-  }
-  agentStatusRefreshIntervalMs = 0
-}
-
-function startAgentStatusAutoRefresh() {
-  const refreshIntervalMs = agentHeartbeatIntervalSeconds.value * 1000
-  if (agentStatusRefreshTimer && agentStatusRefreshIntervalMs === refreshIntervalMs) {
-    return
-  }
-
-  stopAgentStatusAutoRefresh()
-  agentStatusRefreshIntervalMs = refreshIntervalMs
-  agentStatusRefreshTimer = setInterval(() => {
-    loadAgentStatus()
-  }, refreshIntervalMs)
 }
 
 const statusInfo = computed(() => {
@@ -264,17 +249,15 @@ const agentVersionInfo = computed(() => {
 
 const canRequestAgentUpgrade = computed(() => agentStatus.value?.versionStatus === 'outdated')
 
-watch(() => props.host.id, () => {
-  agentInstallCommand.value = ''
-  agentInstallTokenExpiresAt.value = ''
+onMounted(() => {
   loadInstanceStats()
   loadTrafficHistory()
   loadAgentStatus()
-  startAgentStatusAutoRefresh()
-}, { immediate: true })
+})
 
 onBeforeUnmount(() => {
-  stopAgentStatusAutoRefresh()
+  disposed = true
+  if (agentStatusRefreshTimer !== null) clearTimeout(agentStatusRefreshTimer)
 })
 
 const agentIncusStatus = computed(() => {
@@ -283,14 +266,7 @@ const agentIncusStatus = computed(() => {
   return incus.available ? t('admin.hosts.agentIncusAvailable') : t('admin.hosts.agentIncusUnavailable')
 })
 
-function formatMemory(mb: number | undefined): string {
-  if (!mb) return '0'
-  if (mb >= 1024) return (mb / 1024).toFixed(1) + ' GB'
-  return mb + ' MB'
-}
-
-// 硬盘格式化（1024进制�?
-function formatDisk(mb: number | undefined): string {
+function formatMegabytes(mb: number | undefined): string {
   if (!mb) return '0'
   if (mb >= 1024) return (mb / 1024).toFixed(1) + ' GB'
   return mb + ' MB'
@@ -320,7 +296,7 @@ function progressColor(value: number | undefined, fallback = 'bg-blue-500'): str
 
 function formatMemoryPair(used: number | undefined, total: number | undefined): string {
   if (used === undefined || total === undefined) return '-'
-  return `${formatMemory(used)} / ${formatMemory(total)}`
+  return `${formatMegabytes(used)} / ${formatMegabytes(total)}`
 }
 
 function formatBytesPair(used: number | undefined, total: number | undefined): string {
@@ -381,10 +357,14 @@ async function generateAgentInstallCommand() {
   }
 }
 
-function copyAgentInstallCommand() {
+async function copyAgentInstallCommand() {
   if (!agentInstallCommand.value) return
-  navigator.clipboard.writeText(agentInstallCommand.value)
-  toast.success(t('admin.hosts.agentInstallCommandCopied'))
+  try {
+    await navigator.clipboard.writeText(agentInstallCommand.value)
+    toast.success(t('admin.hosts.agentInstallCommandCopied'))
+  } catch {
+    toast.error(t('common.copyFailed'))
+  }
 }
 
 // Resource maintenance actions are intentionally separate: usage recalculation never changes quotas.
@@ -623,7 +603,7 @@ const xAxisLabels = computed(() => {
           <div class="flex justify-between text-sm mb-1">
             <span class="text-gray-500">{{ t('admin.hosts.memoryQuota') }}</span>
             <span :class="themeStore.isDark ? 'text-gray-300' : 'text-gray-700'">
-              {{ formatMemory(instanceStats.memoryUsed) }} / {{ formatMemory(host.memoryMax) }}
+              {{ formatMegabytes(instanceStats.memoryUsed) }} / {{ formatMegabytes(host.memoryMax) }}
             </span>
           </div>
           <div class="h-2 rounded-full overflow-hidden" :class="themeStore.isDark ? 'bg-gray-800' : 'bg-gray-200'">
@@ -639,7 +619,7 @@ const xAxisLabels = computed(() => {
           <div class="flex justify-between text-sm mb-1">
             <span class="text-gray-500">{{ t('admin.hosts.diskUsage') }}</span>
             <span :class="themeStore.isDark ? 'text-gray-300' : 'text-gray-700'">
-              {{ formatDisk(instanceStats.diskUsed) }} / {{ formatDisk(host.resources?.diskTotal) }}
+              {{ formatMegabytes(instanceStats.diskUsed) }} / {{ formatMegabytes(host.resources?.diskTotal) }}
             </span>
           </div>
           <div class="h-2 rounded-full overflow-hidden" :class="themeStore.isDark ? 'bg-gray-800' : 'bg-gray-200'">

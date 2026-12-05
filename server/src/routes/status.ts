@@ -75,9 +75,18 @@ export default async function statusRoutes(fastify: FastifyInstance) {
       const id = Number(request.params.id)
       const { name, description, sortOrder, isOperational } = request.body
       if (!Number.isInteger(id) || (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 120)) || (description !== undefined && description !== null && (typeof description !== 'string' || description.length > 500)) || (sortOrder !== undefined && !Number.isInteger(sortOrder)) || (isOperational !== undefined && typeof isOperational !== 'boolean')) return reply.code(400).send({ error: 'Invalid component fields' })
-      const result = await prisma.statusComponent.updateMany({ where: { id }, data: { ...(name === undefined ? {} : { name: name.trim() }), ...(description === undefined ? {} : { description: description?.trim() || null }), ...(sortOrder === undefined ? {} : { sortOrder }), ...(isOperational === undefined ? {} : { isOperational }) } })
-      if (!result.count) return reply.code(404).send({ error: 'Component not found' })
-      return prisma.statusComponent.findUnique({ where: { id } })
+      try {
+        return await prisma.statusComponent.update({
+          where: { id },
+          data: { name: name?.trim(), description: description === undefined ? undefined : description?.trim() || null, sortOrder, isOperational }
+        })
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError) {
+          if (error.code === 'P2002') return reply.code(409).send({ error: 'Component name already exists' })
+          if (error.code === 'P2025') return reply.code(404).send({ error: 'Component not found' })
+        }
+        throw error
+      }
     })
 
     admin.delete<{ Params: { id: string } }>('/admin/status/components/:id', async (request, reply) => {

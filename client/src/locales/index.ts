@@ -43,7 +43,13 @@ function getInitialLocale(): Locale {
 // 匯出支援的語言列表
 export { supportedLocales }
 
+const dateFormats = {
+    short: { year: 'numeric', month: 'numeric', day: 'numeric' },
+    long: { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' },
+} as const
+
 const i18n = createI18n({
+    datetimeFormats: { 'zh-CN': dateFormats, 'zh-TW': dateFormats, en: dateFormats },
     legacy: false, // 使用 Composition API 模式
     locale: getInitialLocale(),
     fallbackLocale: 'en',

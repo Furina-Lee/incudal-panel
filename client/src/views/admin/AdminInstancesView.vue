@@ -105,22 +105,24 @@ onMounted(load)
     <div class="rounded border overflow-x-auto" :class="isDark ? 'border-gray-800' : 'border-gray-200'">
       <SkeletonLoader v-if="loading" :count="5" class="p-4" />
       <table v-else class="min-w-full text-sm">
-        <thead :class="isDark ? 'bg-gray-900 text-gray-300' : 'bg-gray-50 text-gray-600'"><tr class="text-left">
-          <th v-if="tab === 'instances'" class="px-3 py-3">{{ t('admin.instances.columns.instance') }}</th>
-          <th v-if="tab === 'instances'" class="px-3 py-3">{{ t('admin.instances.columns.user') }}</th>
-          <th v-if="tab === 'instances'" class="px-3 py-3">{{ t('admin.instances.columns.host') }}</th>
-          <th v-if="tab === 'instances'" class="px-3 py-3">{{ t('admin.instances.columns.package') }}</th>
-          <th v-if="tab === 'packages'" class="px-3 py-3">{{ t('admin.instances.columns.package') }}</th>
-          <th v-if="tab === 'packages'" class="px-3 py-3">{{ t('admin.instances.columns.owner') }}</th>
-          <th v-if="tab === 'packages'" class="px-3 py-3">{{ t('admin.instances.columns.usage') }}</th>
-          <th v-if="tab === 'plans'" class="px-3 py-3">{{ t('admin.instances.columns.plan') }}</th>
-          <th v-if="tab === 'plans'" class="px-3 py-3">{{ t('admin.instances.columns.package') }}</th>
-          <th v-if="tab === 'plans'" class="px-3 py-3">{{ t('admin.instances.columns.price') }}</th>
-          <th v-if="tab === 'purchasers'" class="px-3 py-3">{{ t('admin.instances.columns.user') }}</th>
-          <th v-if="tab === 'purchasers'" class="px-3 py-3">{{ t('admin.instances.columns.paidInstances') }}</th>
-          <th v-if="tab === 'purchasers'" class="px-3 py-3">{{ t('admin.instances.columns.source') }}</th>
-          <th class="px-3 py-3">{{ t('common.createdAt') }}</th>
-        </tr></thead>
+        <thead :class="isDark ? 'bg-gray-900 text-gray-300' : 'bg-gray-50 text-gray-600'">
+          <tr class="text-left">
+            <th v-if="tab === 'instances'" class="px-3 py-3">{{ t('admin.instances.columns.instance') }}</th>
+            <th v-if="tab === 'instances'" class="px-3 py-3">{{ t('admin.instances.columns.user') }}</th>
+            <th v-if="tab === 'instances'" class="px-3 py-3">{{ t('admin.instances.columns.host') }}</th>
+            <th v-if="tab === 'instances'" class="px-3 py-3">{{ t('admin.instances.columns.package') }}</th>
+            <th v-if="tab === 'packages'" class="px-3 py-3">{{ t('admin.instances.columns.package') }}</th>
+            <th v-if="tab === 'packages'" class="px-3 py-3">{{ t('admin.instances.columns.owner') }}</th>
+            <th v-if="tab === 'packages'" class="px-3 py-3">{{ t('admin.instances.columns.usage') }}</th>
+            <th v-if="tab === 'plans'" class="px-3 py-3">{{ t('admin.instances.columns.plan') }}</th>
+            <th v-if="tab === 'plans'" class="px-3 py-3">{{ t('admin.instances.columns.package') }}</th>
+            <th v-if="tab === 'plans'" class="px-3 py-3">{{ t('admin.instances.columns.price') }}</th>
+            <th v-if="tab === 'purchasers'" class="px-3 py-3">{{ t('admin.instances.columns.user') }}</th>
+            <th v-if="tab === 'purchasers'" class="px-3 py-3">{{ t('admin.instances.columns.paidInstances') }}</th>
+            <th v-if="tab === 'purchasers'" class="px-3 py-3">{{ t('admin.instances.columns.source') }}</th>
+            <th class="px-3 py-3">{{ t('common.createdAt') }}</th>
+          </tr>
+        </thead>
         <tbody>
           <tr v-for="item in items" :key="item.id" class="border-t" :class="rowClass">
             <template v-if="tab === 'instances'">

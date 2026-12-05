@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import obfuscator from 'rollup-plugin-obfuscator'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 
@@ -8,8 +7,7 @@ const { version: appVersion } = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8')
 ) as { version: string }
 
-export default defineConfig(({ mode }) => {
-  const isProd = mode === 'production'
+export default defineConfig(() => {
 
   return {
     define: {
@@ -18,28 +16,7 @@ export default defineConfig(({ mode }) => {
     // 使用绝对路径根路径，在生产环境中静态资源需要从根路径加载
     base: '/',
     
-    plugins: [
-      vue(),
-      // 代码混淆器（仅生产环境）
-      // 注意：如果遇到白屏问题，可能是混淆配置过于严格
-      // 临时禁用混淆以排查问题，确认问题后再启用
-      // isProd && obfuscator({
-      //   include: ['src/**/*.{js,ts,vue}'],
-      //   exclude: [/node_modules/, /\.html$/],
-      //   options: {
-      //     compact: true,
-      //     controlFlowFlattening: true,
-      //     controlFlowFlatteningThreshold: 0.3,
-      //     identifierNamesGenerator: 'hexadecimal',
-      //     stringArray: true,
-      //     stringArrayEncoding: ['base64'],
-      //     stringArrayThreshold: 0.5,
-      //     debugProtection: false,
-      //     debugProtectionInterval: 0,
-      //     disableConsoleOutput: true,
-      //   }
-      // }),
-    ].filter(Boolean),
+    plugins: [vue()],
     
     resolve: {
       alias: {

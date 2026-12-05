@@ -1543,7 +1543,7 @@ async function runAuditKillProcess() {
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <div class="rounded-xl p-4" :class="themeStore.isDark ? 'bg-gray-900' : 'bg-gray-50'">
           <div class="text-xs text-themed-muted">{{ t('admin.hosts.ops.totalIncus') }}</div>
-          <div class="text-2xl font-semibold mt-1 text-themed">{{ discoverResult.summary.totalIncus}}</div>
+          <div class="text-2xl font-semibold mt-1 text-themed">{{ discoverResult.summary.totalIncus }}</div>
         </div>
         <div class="rounded-xl p-4" :class="themeStore.isDark ? 'bg-gray-900' : 'bg-gray-50'">
           <div class="text-xs text-themed-muted">{{ t('admin.hosts.ops.totalDb') }}</div>

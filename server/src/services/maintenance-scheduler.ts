@@ -8,11 +8,11 @@ export async function runMaintenanceLifecycle(now = new Date()): Promise<void> {
   if (running) return
   running = true
   try {
-    const starts = await prisma.statusMaintenance.findMany({ where: { status: 'scheduled', scheduledStart: { lte: now }, scheduledEnd: { gt: now } } })
-    for (const maintenance of starts) {
-      const changed = await prisma.statusMaintenance.updateMany({ where: { id: maintenance.id, status: 'scheduled' }, data: { status: 'active', startedAt: now } })
-      if (changed.count) console.info(`[Maintenance] Window ${maintenance.id} started`)
-    }
+    const started = await prisma.statusMaintenance.updateMany({
+      where: { status: 'scheduled', scheduledStart: { lte: now }, scheduledEnd: { gt: now } },
+      data: { status: 'active', startedAt: now }
+    })
+    if (started.count) console.info(`[Maintenance] Started ${started.count} window(s)`)
 
     // A missed window is completed; the recovery path below still sends its
     // completion notice exactly once through the delivery uniqueness key.
@@ -23,7 +23,7 @@ export async function runMaintenanceLifecycle(now = new Date()): Promise<void> {
     for (const maintenance of active) {
       await deliverMaintenanceNotice(maintenance.id, 'started', maintenance.title, maintenance.body, maintenance.scheduledStart, maintenance.scheduledEnd)
       if (maintenance.scheduledEnd <= now) {
-        const changed = await prisma.statusMaintenance.updateMany({ where: { id: maintenance.id, status: 'active' }, data: { status: 'completed', completedAt: now } })
+        const changed = await prisma.statusMaintenance.updateMany({ where: { id: maintenance.id, status: 'active', scheduledEnd: { lte: now } }, data: { status: 'completed', completedAt: now } })
         if (changed.count) console.info(`[Maintenance] Window ${maintenance.id} completed`)
       }
     }
@@ -44,7 +44,13 @@ export async function runMaintenanceLifecycle(now = new Date()): Promise<void> {
 }
 
 async function deliverMaintenanceNotice(id: number, eventKey: string, title: string, body: string, start: Date, end: Date): Promise<void> {
-  const users = await prisma.user.findMany({ where: { status: 'active' }, select: { id: true } })
+  const users = await prisma.$queryRaw<{ id: number }[]>`
+    SELECT u.id FROM users u
+    WHERE u.status = 'active' AND NOT EXISTS (
+      SELECT 1 FROM status_maintenance_deliveries d
+      WHERE d.maintenance_id = ${id} AND d.event_key = ${eventKey} AND d.user_id = u.id
+    )
+  `
   for (const user of users) {
     try {
       await prisma.$transaction(async tx => {
